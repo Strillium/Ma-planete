@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "La planète des connaissances",
+  "short_name": "Ma planète",
+  "description": "Un petit monde qui grandit avec tes découvertes.",
+  "lang": "fr-FR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#10172c",
+  "theme_color": "#10172c",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10172c">
+<meta name="description" content="Explore une planète qui grandit avec tes connaissances.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>La planète des connaissances — prototype 3</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+body{background:radial-gradient(ellipse at 50% 35%,#263d68,#10172d 58%,#070b17);color:#f7f1df;font-family:system-ui,-apple-system,sans-serif}
+header{height:60px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font:700 19px Georgia,serif;color:#ffe0a0;margin:0}.sub{font-size:11px;color:#b9c9dc}
+.pill{white-space:nowrap;border:1px solid #7184a1;background:#1a2947;border-radius:20px;padding:6px 10px;font-size:12px}
+main{height:calc(100dvh - 60px);display:flex;flex-direction:column;align-items:center;position:relative}
+#stage{width:min(100vw,850px);height:min(76vh,760px);min-height:320px;position:relative;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+.hint{font-size:12px;color:#c5d2e3;text-align:center;padding:0 12px}
+.panel{position:absolute;left:12px;right:12px;bottom:9px;max-width:620px;margin:auto;background:#17233bf2;border:1px solid #6a7e9c;border-radius:18px;padding:13px 15px;box-shadow:0 12px 35px #0009;backdrop-filter:blur(12px);max-height:38vh;overflow:auto}
+.panelhead{display:flex;justify-content:space-between;align-items:center;gap:8px}#name{font:bold 20px Georgia,serif;color:#ffe0a0}#kind{font-size:11px;color:#b9c9dc}
+#close{background:transparent;color:#dbe8ff;border:1px solid #7185a5;border-radius:50%;width:30px;height:30px;font-size:18px}
+#desc{font-size:13px;margin:8px 0;color:#e3eaf5}.branches{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}
+.branch{border:1px solid #647b9f;background:#243656;border-radius:14px;padding:6px 9px;font-size:12px}
+button{font:inherit;cursor:pointer}#grow{width:100%;border:0;border-radius:13px;padding:11px;background:linear-gradient(100deg,#a95de7,#4d8df6);color:white;font-weight:700}
+#toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#15233bef;border:1px solid #8195b4;border-radius:14px;padding:8px 12px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;z-index:2}
+#toast.show{opacity:1}.small{font-size:10px;color:#91a5bf;text-align:center;margin-top:5px}
+@media(min-width:700px){#stage{height:min(79vh,800px)}}
+</style>
+</head>
+<body>
+<header><div><h1>La planète des connaissances</h1><div class="sub">Fais grandir ton monde, une découverte à la fois</div></div><div class="pill" id="counter">🌱 0 découvertes</div></header>
+<main>
+<div id="stage"><canvas id="world"></canvas><div id="toast"></div></div>
+<div class="hint">Glisse pour faire tourner la planète comme une roue · Touche un arbre ou une zone centrale</div>
+<section class="panel" id="panel" hidden>
+ <div class="panelhead"><div><div id="name"></div><div id="kind"></div></div><button id="close" aria-label="Fermer">×</button></div>
+ <div id="desc"></div><div class="branches" id="branches"></div>
+ <button id="grow">🌱 Aller plus loin</button>
+ <div class="small">Prototype : chaque découverte agrandit le territoire de cette matière sur le pourtour.</div>
+</section>
+</main>
+<script>
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),stage=document.getElementById('stage');
+let W=600,H=600,rotation=-Math.PI/2,drag=null,selected=null,discoveries=0;
+const subjects=[
+{id:'fr',name:'Français',type:'Arbre de connaissances',color:'#f18fc7',icon:'✿',branches:['Lecture','Écriture','Grammaire'],desc:'Un arbre de mots, de récits et d’expression.',shape:'tree'},
+{id:'math',name:'Mathématiques',type:'Arbre de connaissances',color:'#8c8cff',icon:'✦',branches:['Nombres','Calcul','Géométrie'],desc:'Les nombres et la logique prennent racine ici.',shape:'tree'},
+{id:'hist',name:'Histoire & géographie',type:'Arbre de connaissances',color:'#e6a84d',icon:'⌂',branches:['Civilisations','Cartes','Grandes périodes'],desc:'Explore les peuples, les lieux et le passé.',shape:'tree'},
+{id:'science',name:'Sciences',type:'Arbre de connaissances',color:'#78d6a0',icon:'⚗',branches:['Matière','Énergie','Expériences'],desc:'Observe le monde et cherche comment il fonctionne.',shape:'tree'},
+{id:'nature',name:'Nature',type:'Racines & champignon',color:'#a7d96c',icon:'🍄',branches:['Insectes · racines','Mycologie · champignon','Plantes'],desc:'Les insectes se découvrent en suivant les racines ; la mycologie fait pousser un champignon.',shape:'fungus'},
+{id:'geo',name:'Géologie',type:'Montagne',color:'#d7a477',icon:'▲',branches:['Roches','Minéraux','Volcans'],desc:'Une montagne grandit au fil des découvertes géologiques.',shape:'mountain'},
+{id:'lang',name:'Langues',type:'Arbre de connaissances',color:'#b69aff',icon:'あ',branches:['Japonais','Anglais','Russe'],desc:'Les langues se ramifient en alphabets, sons et mots.',shape:'tree'},
+{id:'arts',name:'Arts',type:'Arbre de connaissances',color:'#ff9d75',icon:'♫',branches:['Musique','Dessin','Couleurs'],desc:'Un arbre créatif qui s’épanouit avec les pratiques artistiques.',shape:'tree'}
+];
+const state={};subjects.forEach(s=>state[s.id]={branches:[...s.branches],level:0});
+try{let v=JSON.parse(localStorage.getItem('planet-wheel-v3'));if(v){for(const k in v.state||{})if(state[k])Object.assign(state[k],v.state[k]);discoveries=v.discoveries||0}}catch(e){}
+const zones=[
+{id:'ocean',name:'Monde aquatique',type:'Océan & récif',icon:'≈',color:'#45c5e8',branches:['Récifs coralliens','Poissons','Fonds marins'],desc:'Touche l’océan pour plonger vers un récif et explorer la vie aquatique.'},
+{id:'underground',name:'Le monde souterrain',type:'Racines & insectes',icon:'♧',color:'#d69a58',branches:['Réseau de racines','Fourmilières','Insectes du sol','Champignons'],desc:'Sous la forêt, suis les racines pour découvrir les insectes, les champignons et la vie cachée du sol.'},
+{id:'astro',name:'Astronomie',type:'Ciel étoilé',icon:'✧',color:'#f6d46e',branches:['Constellations','Planètes','Galaxies'],desc:'Touche les étoiles autour du monde pour explorer le ciel et l’univers.'}
+];
+const zoneState={};zones.forEach(z=>zoneState[z.id]={branches:[...z.branches],level:0});
+function save(){localStorage.setItem('planet-wheel-v3',JSON.stringify({state,zoneState,discoveries}))}
+function resize(){let r=stage.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;canvas.width=Math.round(W*d);canvas.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);draw()}
+window.addEventListener('resize',resize);
+function polar(a,r,cx=W/2,cy=H*.49){return{x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r}}
+function layout(){let total=subjects.reduce((n,s)=>n+1+state[s.id].level*.20,0),a=rotation;return subjects.map(s=>{let span=(1+state[s.id].level*.20)/total*Math.PI*2,mid=a+span/2;a+=span;return{s,span,mid,start:a-span}})}
+function drawTree(x,y,a,s,level){let size=1+Math.min(level,9)*.13,base=12*size;ctx.save();ctx.translate(x,y);ctx.rotate(a+Math.PI/2);ctx.strokeStyle=s.color;ctx.lineWidth=3.5*size;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-base*1.7);ctx.moveTo(0,-base*.8);ctx.lineTo(-base*.48,-base*1.25);ctx.moveTo(0,-base*1.05);ctx.lineTo(base*.48,-base*1.55);ctx.moveTo(-base*.48,-base*1.25);ctx.lineTo(-base*.72,-base*1.55);ctx.stroke();ctx.fillStyle=s.color;ctx.beginPath();ctx.arc(0,-base*1.9,base*.42,0,Math.PI*2);ctx.fill();ctx.restore()}
+function draw(){
+ ctx.clearRect(0,0,W,H);const min=Math.min(W,H),cx=W/2,cy=H*.49,R=Math.min(min*.295,210),outer=R+min*.13;
+ // background stars
+ for(let i=0;i<90;i++){let x=(i*83%997)/997*W,y=(i*137%991)/991*H;ctx.fillStyle=i%4?'#b9d5ff':'#ffe6a3';ctx.globalAlpha=.2+(i%5)*.1;ctx.beginPath();ctx.arc(x,y,i%7===0?1.7:.8,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+ // outer ring territory wedges, fixed circular disk underneath
+ const items=layout();
+ items.forEach(({s,span,mid,start})=>{ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,R,start,start+span);ctx.closePath();ctx.fillStyle=s.color+'18';ctx.fill();ctx.strokeStyle=s.color+'60';ctx.lineWidth=1.5;ctx.stroke()});
+ // planet disk: always circular
+ let g=ctx.createRadialGradient(cx-R*.3,cy-R*.4,R*.04,cx,cy,R);g.addColorStop(0,'#a5e98d');g.addColorStop(.65,'#57b879');g.addColorStop(1,'#24627a');ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.fill();
+ ctx.save();ctx.beginPath();ctx.arc(cx,cy,R-2,0,Math.PI*2);ctx.clip();
+ // simple land and water surface
+ ctx.fillStyle='#78c967';ctx.beginPath();ctx.ellipse(cx-R*.24,cy-R*.08,R*.48,R*.28,-.45,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#3eb8df';ctx.beginPath();ctx.ellipse(cx+R*.35,cy+R*.16,R*.25,R*.48,-.35,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#91d47b';ctx.beginPath();ctx.ellipse(cx-R*.1,cy+R*.45,R*.2,R*.12,.3,0,Math.PI*2);ctx.fill();
+ // central clickable special regions
+ ctx.fillStyle='#246b91';ctx.beginPath();ctx.ellipse(cx+R*.25,cy+R*.08,R*.22,R*.3,-.4,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#8feaff';ctx.lineWidth=2;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(cx+R*.24,cy+R*.1,R*(.13+i*.07),-.8,1.3);ctx.stroke()}
+ // underground inset
+ ctx.fillStyle='#4b352d';ctx.beginPath();ctx.ellipse(cx-R*.28,cy+R*.33,R*.24,R*.14,-.2,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#dca36b';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx-R*.43,cy+R*.32);ctx.quadraticCurveTo(cx-R*.25,cy+R*.15,cx-R*.08,cy+R*.35);ctx.stroke();
+ ctx.fillStyle='#f2bd6d';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText('✣',cx-R*.29,cy+R*.36);
+ ctx.restore();
+ ctx.strokeStyle='#d9faff';ctx.lineWidth=5;ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.stroke();
+ // Outer roots and tree crowns grow away from the circular edge; segment arc is the ground territory.
+ items.forEach(({s,span,mid})=>{
+   let level=state[s.id].level,root=polar(mid,R-1),treeBase=polar(mid,R+10),crown=polar(mid,outer+Math.min(level,8)*3);
+   ctx.strokeStyle=s.color;ctx.lineWidth=4+Math.min(level,8)*.45;ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(root.x,root.y);ctx.lineTo(treeBase.x,treeBase.y);ctx.stroke();
+   if(s.shape==='tree')drawTree(treeBase.x,treeBase.y,mid,s,level);
+   else if(s.shape==='fungus'){ctx.save();ctx.translate(treeBase.x,treeBase.y);ctx.rotate(mid+Math.PI/2);ctx.fillStyle=s.color;ctx.fillRect(-3,-25-Math.min(level,8)*2,6,26+Math.min(level,8)*2);ctx.beginPath();ctx.ellipse(0,-27-Math.min(level,8)*2,22+level*1.3,12+level*.6,0,Math.PI,Math.PI*2);ctx.fill();ctx.restore()}
+   else if(s.shape==='mountain'){ctx.save();ctx.translate(treeBase.x,treeBase.y);ctx.rotate(mid+Math.PI/2);ctx.fillStyle=s.color;ctx.beginPath();ctx.moveTo(-25,-4);ctx.lineTo(-4,-39-level*2);ctx.lineTo(5,-23-level);ctx.lineTo(15,-32-level*1.4);ctx.lineTo(29,-4);ctx.closePath();ctx.fill();ctx.restore()}
+   // clickable label marker
+   let badge=polar(mid,outer+Math.min(level,8)*3+24);ctx.fillStyle=s.color;ctx.beginPath();ctx.arc(badge.x,badge.y,13+Math.min(level,6),0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#17233b';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(s.icon,badge.x,badge.y+1);
+   if(span>.4){let label=polar(mid,outer+Math.min(level,8)*3+49);ctx.fillStyle='#fff0d0';ctx.font='600 10px system-ui';ctx.fillText(s.name,label.x,label.y)}
+   if(selected===s.id){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,R+Math.min(level,8)*2,mid-span*.5,mid+span*.5);ctx.stroke()}
+ });
+ // center region labels / controls
+ ctx.fillStyle='#f5e6c6';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 12px Georgia';ctx.fillText('LE MONDE À EXPLORER',cx,cy-R*.53);
+ ctx.font='11px system-ui';ctx.fillStyle='#e7f8ff';ctx.fillText('🌊 Océan',cx+R*.24,cy+R*.02);
+ ctx.fillStyle='#ffe0b5';ctx.fillText('🌱 Sous-sol',cx-R*.27,cy+R*.34);
+ // stars floating around globe for astronomy special
+ for(let i=0;i<5;i++){let p=polar(rotation+i*1.25,outer+min*.08);ctx.fillStyle='#ffe17c';ctx.font='17px system-ui';ctx.fillText('✦',p.x,p.y)}
+}
+function hit(x,y){const cx=W/2,cy=H*.49,R=Math.min(Math.min(W,H)*.295,210),outer=R+Math.min(W,H)*.13,dx=x-cx,dy=y-cy,dist=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
+ if(dist<R*.55){if(Math.hypot(x-(cx+R*.25),y-(cy+R*.08))<R*.28)return {zone:zones[0]};if(Math.hypot(x-(cx-R*.28),y-(cy+R*.33))<R*.25)return {zone:zones[1]};}
+ let entries=layout();for(const e of entries){let d=Math.atan2(Math.sin(a-e.mid),Math.cos(a-e.mid));let badgeR=outer+Math.min(state[e.s.id].level,8)*3+24;if(Math.abs(d)<Math.max(e.span/2,.12)&&dist>R-12&&dist<badgeR+35)return {s:e.s};}return null}
+let down=null,moved=false;
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);down={x:e.clientX,y:e.clientY,rotation};moved=false});
+canvas.addEventListener('pointermove',e=>{if(!down)return;let r=canvas.getBoundingClientRect(),x=e.clientX-r.left-W/2,y=e.clientY-r.top-H*.49,ang=Math.atan2(y,x);let x0=down.x-r.left-W/2,y0=down.y-r.top-H*.49,a0=Math.atan2(y0,x0);let delta=Math.atan2(Math.sin(ang-a0),Math.cos(ang-a0));if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)moved=true;rotation=down.rotation+delta;draw()});
+canvas.addEventListener('pointerup',e=>{if(down&&!moved){let r=canvas.getBoundingClientRect(),res=hit(e.clientX-r.left,e.clientY-r.top);if(res)open(res.s||res.zone,res.zone?'zone':'subject')}down=null});
+function open(item,kind='subject'){selected=item.id;let st=kind==='zone'?zoneState[item.id]:state[item.id];document.getElementById('name').textContent=item.name;document.getElementById('kind').textContent=item.type+' · '+st.branches.length+' sujets';document.getElementById('desc').textContent=item.desc;let box=document.getElementById('branches');box.innerHTML='';st.branches.forEach(b=>{let el=document.createElement('span');el.className='branch';el.textContent='✦ '+b;box.appendChild(el)});document.getElementById('grow').textContent=kind==='zone'?'🔎 Explorer davantage':'🌱 Aller plus loin';document.getElementById('grow').dataset.kind=kind;document.getElementById('panel').hidden=false;draw()}
+document.getElementById('close').onclick=()=>{document.getElementById('panel').hidden=true;selected=null;draw()};
+document.getElementById('grow').onclick=()=>{if(!selected)return;let kind=document.getElementById('grow').dataset.kind,item=(kind==='zone'?zones:subjects).find(x=>x.id===selected),st=kind==='zone'?zoneState[selected]:state[selected];let lists={fr:['Poésie','Vocabulaire','Conjugaison','Compréhension'],math:['Fractions','Mesures','Problèmes','Symétrie'],hist:['Antiquité','Moyen Âge','Explorateurs','Cartes anciennes'],science:['Corps humain','Lumière','Électricité','Météo'],nature:['Papillons','Fourmis','Champignons forestiers','Réseaux de racines'],geo:['Fossiles','Tectonique','Cristaux','Érosion'],lang:['Japonais','Allemand','Alphabet cyrillique','Prononciation'],arts:['Peinture','Rythme','Perspective','Sculpture'],ocean:['Anémones','Tortues marines','Écosystèmes','Mollusques'],underground:['Termitières','Mycorhizes','Vers de terre','Racines profondes'],astro:['Lune','Système solaire','Étoiles géantes','Nébuleuses']};let next=lists[selected][st.level%lists[selected].length];st.branches.push(next);st.level++;discoveries++;save();open(item,kind);document.getElementById('counter').textContent='🌱 '+discoveries+' découvertes';toast('Nouvelle découverte : '+next);draw()};
+function toast(t){let el=document.getElementById('toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1800)}
+document.getElementById('counter').textContent='🌱 '+discoveries+' découvertes';resize();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.log('Service worker:', err));
+  });
+}
+</script>
+</body></html>
